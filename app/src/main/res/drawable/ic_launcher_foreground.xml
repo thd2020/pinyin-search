@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean geometric search ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E0F7F1"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:pathData="M49,30 A19,19 0 1,1 48.99,30 Z" />
+    <!-- Search handle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E0F7F1"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:pathData="M63,63 L75,75" />
+    <!-- Expressive Mandarin tone accent (rising/caron mark inside lens) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#A7F3D0"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M40,46 L49,54 L58,46" />
+</vector>

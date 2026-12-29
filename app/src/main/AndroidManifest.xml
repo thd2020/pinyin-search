@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <package android:name="com.google.android.apps.nexuslauncher" />
+        <package android:name="app.lawnchair" />
+        <package android:name="app.lawnchair.play" />
+        <package android:name="app.lawnchair.nightly" />
+        <package android:name="app.lawnchair.debug" />
+        <package android:name="rk.android.app.pixelsearch" />
+        <package android:name="com.android.launcher3" />
+        <package android:name="org.lineageos.trebuchet" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Pinyin Search"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.PinyinSearch">
+
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="82" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="Mandarin Pinyin search engine (full pinyin, initials, polyphones, mixed CJK+Latin) with adapters for Pixel Launcher, Lawnchair, Pixel Search, and AOSP Launcher3 forks" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
+
+        <!-- Toggleable launcher icon alias so users can hide Pinyin Search from the app drawer -->
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <provider
+            android:name=".bridge.PinyinBridgeProvider"
+            android:authorities="io.github.thd2020.pinyinsearch.bridge"
+            android:exported="true" />
+    </application>
+</manifest>

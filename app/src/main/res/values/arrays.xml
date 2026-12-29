@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="xposed_scope">
+        <item>com.google.android.apps.nexuslauncher</item>
+        <item>app.lawnchair</item>
+        <item>app.lawnchair.play</item>
+        <item>app.lawnchair.nightly</item>
+        <item>app.lawnchair.debug</item>
+        <item>rk.android.app.pixelsearch</item>
+        <item>com.android.launcher3</item>
+        <item>org.lineageos.trebuchet</item>
+    </string-array>
+</resources>
