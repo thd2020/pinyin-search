@@ -1,0 +1,1 @@
+Adds Mandarin Pinyin search (full pinyin, initials, polyphones, mixed CJK+Latin) to Pixel Launcher, Lawnchair, Pixel Search, and AOSP Launcher3 forks via a shared Pinyin engine and thin per-app adapters.
