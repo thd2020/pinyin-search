@@ -5,6 +5,8 @@ import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.Parcelable;
 import android.os.UserHandle;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
@@ -430,17 +432,30 @@ public final class LawnchairAdapter implements SearchAdapter {
         }
 
         Map<Object, Object> existingByApp = new HashMap<>(nativeItems.size() * 2 + 4);
+        Set<String> existingAppKeys = new HashSet<>(nativeItems.size() * 2 + 4);
         int nativeAppCount = 0;
+        int lastSearchTargetAppIdx = -1;
+        boolean hasSearchTargetApps = false;
         ArrayList<Object> nonAppTail = new ArrayList<>();
-        for (Object item : nativeItems) {
+        for (int i = 0; i < nativeItems.size(); i++) {
+            Object item = nativeItems.get(i);
             Object itemInfo = null;
             try {
                 itemInfo = XposedHelpers.getObjectField(item, "itemInfo");
             } catch (Throwable ignored) {}
-            if (itemInfo != null && Launcher3Hooks.extractComponentName(itemInfo) != null) {
+            ComponentName cn = itemInfo != null ? Launcher3Hooks.extractComponentName(itemInfo) : null;
+            if (cn != null) {
                 existingByApp.put(itemInfo, item);
+                existingAppKeys.add(appIdentityKey(cn, extractUserHandle(itemInfo)));
                 nativeAppCount++;
             } else {
+                String targetKey = extractSearchAdapterAppKey(item);
+                if (targetKey != null) {
+                    existingAppKeys.add(targetKey);
+                    hasSearchTargetApps = true;
+                    lastSearchTargetAppIdx = i;
+                    nativeAppCount++;
+                }
                 nonAppTail.add(item);
             }
         }
@@ -450,6 +465,10 @@ public final class LawnchairAdapter implements SearchAdapter {
             if (appInfo == null) continue;
             String title = Launcher3Hooks.extractTitle(appInfo);
             if (title == null || title.isEmpty() || !PinyinDict.hasCjk(title)) continue;
+            ComponentName cn = Launcher3Hooks.extractComponentName(appInfo);
+            if (cn != null && existingAppKeys.contains(appIdentityKey(cn, extractUserHandle(appInfo)))) {
+                continue;
+            }
             int s = PinyinMatcher.score(parsed, title, false);
             if (s != PinyinMatcher.NO_MATCH) {
                 cjkHits.add(new ScoredCandidate(appInfo, title, s, Integer.MAX_VALUE));
@@ -457,6 +476,30 @@ public final class LawnchairAdapter implements SearchAdapter {
         }
         if (cjkHits.isEmpty()) {
             return (ArrayList<Object>) nativeItems;
+        }
+
+        // Lawnchair 16 LocalSearch returns SearchAdapterItem(SearchTargetCompat) entries instead of
+        // AdapterItem.itemInfo; preserve native SearchAdapterItems untouched and insert only
+        // missing Pinyin hits right after any native app results (before SPACE / web results).
+        if (hasSearchTargetApps || existingByApp.isEmpty()) {
+            cjkHits.sort(CANDIDATE_COMPARATOR);
+            int remaining = Math.max(1, DEFAULT_APP_SEARCH_CAP - nativeAppCount);
+            int addCount = Math.min(remaining, cjkHits.size());
+            int insertAt = lastSearchTargetAppIdx + 1;
+            ArrayList<Object> out = new ArrayList<>(nativeItems.size() + addCount);
+            for (int i = 0; i < insertAt; i++) {
+                out.add(nativeItems.get(i));
+            }
+            for (int i = 0; i < addCount; i++) {
+                Object adapterItem = Launcher3Hooks.asAdapterAppItem(cjkHits.get(i).appInfo, cl);
+                if (adapterItem != null) {
+                    out.add(adapterItem);
+                }
+            }
+            for (int i = insertAt; i < nativeItems.size(); i++) {
+                out.add(nativeItems.get(i));
+            }
+            return out;
         }
 
         ArrayList<ScoredCandidate> merged = new ArrayList<>(nativeAppCount + cjkHits.size());
@@ -497,6 +540,94 @@ public final class LawnchairAdapter implements SearchAdapter {
         }
         out.addAll(nonAppTail);
         return out;
+    }
+
+    private static String appIdentityKey(ComponentName cn, UserHandle user) {
+        String pkg = cn.getPackageName();
+        String cls = cn.getClassName();
+        int uh = user != null ? user.hashCode() : 0;
+        return pkg + "/" + cls + "#" + uh;
+    }
+
+    private static UserHandle extractUserHandle(Object obj) {
+        if (obj == null) return null;
+        try {
+            Object u = XposedHelpers.getObjectField(obj, "user");
+            if (u instanceof UserHandle) return (UserHandle) u;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /**
+     * Extracts {@code pkg/class#userHash} from a Lawnchair {@code SearchAdapterItem} wrapping a
+     * {@code SearchTargetCompat} with {@code RESULT_TYPE_APPLICATION}, using only structural types
+     * (zero obfuscated names).
+     */
+    private static String extractSearchAdapterAppKey(Object adapterItem) {
+        if (adapterItem == null) return null;
+        try {
+            for (Field f : adapterItem.getClass().getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                if (!Parcelable.class.isAssignableFrom(f.getType())) continue;
+                f.setAccessible(true);
+                Object target = f.get(adapterItem);
+                if (target == null) continue;
+                String key = extractTargetCompatAppKey(target);
+                if (key != null) return key;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static String extractTargetCompatAppKey(Object target) {
+        try {
+            Class<?> cls = target.getClass();
+            Field singleInt = null;
+            int intCount = 0;
+            Bundle extras = null;
+            UserHandle user = null;
+            String pkg = null;
+            for (Field f : cls.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                Class<?> ft = f.getType();
+                if (ft == int.class) {
+                    singleInt = f;
+                    intCount++;
+                } else if (ft == Bundle.class) {
+                    f.setAccessible(true);
+                    Object v = f.get(target);
+                    if (v instanceof Bundle) extras = (Bundle) v;
+                } else if (ft == UserHandle.class) {
+                    f.setAccessible(true);
+                    Object v = f.get(target);
+                    if (v instanceof UserHandle) user = (UserHandle) v;
+                } else if (ft == String.class) {
+                    f.setAccessible(true);
+                    Object v = f.get(target);
+                    if (v instanceof String) {
+                        String s = (String) v;
+                        if (s.indexOf('.') >= 0 && !LAYOUT_ICON.equals(s) && !LAYOUT_SMALL_ROW.equals(s)) {
+                            pkg = s;
+                        }
+                    }
+                }
+            }
+            if (intCount != 1 || singleInt == null || extras == null || pkg == null) {
+                return null;
+            }
+            singleInt.setAccessible(true);
+            if (singleInt.getInt(target) != RESULT_TYPE_APPLICATION) {
+                return null;
+            }
+            String className = extras.getString("class");
+            if (className == null || className.isEmpty()) {
+                return null;
+            }
+            int uh = user != null ? user.hashCode() : 0;
+            return pkg + "/" + className + "#" + uh;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /**
