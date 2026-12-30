@@ -9,7 +9,7 @@ An LSPosed module built as a **shared Mandarin Pinyin search engine** (`:core`) 
 | Target | Package(s) | What gets Pinyin search | How it hooks (zero DexKit) |
 |---|---|---|---|
 | **Pixel Launcher** | `com.google.android.apps.nexuslauncher` | App drawer search (primary AiAi Device Search + local fallback) and widget search | Unobfuscated `SearchSession.query` `SearchTarget` injection + `AllAppsStore` + `StringMatcherUtility.matches` |
-| **Lawnchair** (15 & 16) | `app.lawnchair`, `.play`, `.nightly`, `.debug` | LocalSearch & AppSearch apps (normal & fuzzy, respecting hidden apps), single-app shortcuts, contacts, files, widgets | Runtime discovery of `AppSearchProvider` via `AllAppsSearchBarController.initialize` + `StringMatcherUtility.matches` + `ContentResolver.query` SQL enrichment |
+| **Lawnchair** (15 & 16) | `app.lawnchair`, `.play`, `.nightly`, `.debug` | LocalSearch & AppSearch apps (normal & fuzzy, respecting hidden apps), single-app shortcuts (keeping the app itself as an icon for long-press actions), contacts, files, widgets | Runtime discovery of `AppSearchProvider` & `LawnchairSearchAlgorithm` via `AllAppsSearchBarController.initialize` + `StringMatcherUtility.matches` + `ContentResolver.query` SQL enrichment |
 | **Pixel Search** | `rk.android.app.pixelsearch` | Apps (fuzzy ON/OFF & Manage Apps), contacts, shortcuts, files, calendar, 51 Android Settings aliases, search history; also fixes stale duplicate app rows & recycled icon leaks | Direct hooks on Pixel Search's search utilities, repositories, `Apps2Task`, and `AppView` |
 | **AOSP Launcher3 forks** | `com.android.launcher3`, `org.lineageos.trebuchet`, crDroid Home, PixelOS, etc. | App drawer search (with Pinyin-score ranking) and widget search | Unobfuscated `StringMatcherUtility.matches` + `DefaultAppSearchAlgorithm.getTitleMatchResult` |
 
@@ -26,7 +26,7 @@ You can also scope any other Launcher3-based launcher manually in LSPosed Manage
   - Dual `v` / `u` input for `ü` (`lv`/`lu` -> 绿/旅, `nv`/`nu` -> 女)
 - **Material 3 Expressive companion UI** (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, and Android 12+ Material You dynamic colors):
   - Live per-launcher active status via a lightweight Binder bridge (`PinyinBridgeProvider`)
-  - Live search toggles (fuzzy matching, contacts & files, Pixel Search duplicate/icon fixes, hide launcher icon)
+  - Live search toggles (fuzzy matching, contacts & files, Lawnchair single-app icon layout, Pixel Search duplicate/icon fixes, hide launcher icon)
   - Built-in interactive Pinyin search playground across your real installed apps
 - **Zero-dependency core**: pure JVM `:core` library with embedded 20,924-char BMP CJK + polyphone dictionary (`mozillazg/pinyin-data`), zero native `.so` bloat, zero runtime disk I/O.
 

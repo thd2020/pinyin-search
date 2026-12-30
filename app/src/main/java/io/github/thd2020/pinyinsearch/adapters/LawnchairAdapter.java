@@ -22,6 +22,7 @@ import io.github.thd2020.pinyinsearch.core.PinyinMatcher;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,10 +58,19 @@ public final class LawnchairAdapter implements SearchAdapter {
     private static final int MAX_ENRICHED_FILE_IDS = 20;
     private static final int DEFAULT_APP_SEARCH_CAP = 5;
 
+    private static final int RESULT_TYPE_APPLICATION = 1;
+    private static final int RESULT_TYPE_SHORTCUT = 2; // SearchTargetCompat.RESULT_TYPE_SHORTCUT (1 << 1)
+    private static final String LAYOUT_ICON = "icon";
+    private static final String LAYOUT_SMALL_ROW = "short_icon_row";
+
     private static final Set<Class<?>> HOOKED_PROVIDERS =
             Collections.newSetFromMap(new ConcurrentHashMap<Class<?>, Boolean>());
     private static final Set<Class<?>> HOOKED_FALLBACK_ALGOS =
             Collections.newSetFromMap(new ConcurrentHashMap<Class<?>, Boolean>());
+    private static final Set<Class<?>> HOOKED_TARGET_LAYOUT_ALGOS =
+            Collections.newSetFromMap(new ConcurrentHashMap<Class<?>, Boolean>());
+    private static volatile Field targetResultTypeField;
+    private static volatile Field targetLayoutTypeField;
     private static volatile Context appContext;
 
     @Override
@@ -141,6 +151,7 @@ public final class LawnchairAdapter implements SearchAdapter {
                     if (!foundProvider && searchCallbackCls != null) {
                         hookFallbackAppSearchAlgorithm(algo.getClass(), searchCallbackCls, cl);
                     }
+                    hookSingleAppIconLayout(algo);
                 }
             });
         } catch (Throwable t) {
@@ -205,6 +216,151 @@ public final class LawnchairAdapter implements SearchAdapter {
             }
         }
         Log.i(TAG, "Lawnchair dynamic hook attached to " + providerCls.getName() + " (" + hooked + " search methods)");
+    }
+
+    /**
+     * Discovers {@code LawnchairSearchAlgorithm.transformSearchResults(List)} on the algorithm's
+     * superclass (non-static {@code (List) -> List} methods, zero obfuscated names) so that when a
+     * single app result brings quick-action shortcuts, the app itself renders as a normal icon
+     * (preserving long-press customize / app info / uninstall actions) while shortcuts stay rows.
+     */
+    private static void hookSingleAppIconLayout(Object searchAlgorithm) {
+        Class<?> cls = searchAlgorithm.getClass().getSuperclass();
+        while (cls != null && cls != Object.class) {
+            List<Method> candidates = new ArrayList<>();
+            for (Method m : cls.getDeclaredMethods()) {
+                if (Modifier.isStatic(m.getModifiers())) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 1
+                        && List.class.isAssignableFrom(p[0])
+                        && List.class.isAssignableFrom(m.getReturnType())) {
+                    candidates.add(m);
+                }
+            }
+            if (!candidates.isEmpty() && candidates.size() <= 4) {
+                if (HOOKED_TARGET_LAYOUT_ALGOS.add(cls)) {
+                    SingleAppIconHook hook = new SingleAppIconHook();
+                    StringBuilder names = new StringBuilder();
+                    for (Method m : candidates) {
+                        XposedBridge.hookMethod(m, hook);
+                        if (names.length() > 0) names.append(',');
+                        names.append(m.getName());
+                    }
+                    Log.i(TAG, "Lawnchair single-app icon hook attached to "
+                            + cls.getName() + " (" + names + ")");
+                }
+                return;
+            }
+            cls = cls.getSuperclass();
+        }
+    }
+
+    private static final class SingleAppIconHook extends XC_MethodHook {
+        @Override
+        protected void beforeHookedMethod(MethodHookParam param) {
+            try {
+                if (!BridgeClient.getConfig(appContext).lawnchairSingleAppIcon) {
+                    return;
+                }
+                if (param.args.length == 0 || !(param.args[0] instanceof List)) {
+                    return;
+                }
+                List<?> targets = (List<?>) param.args[0];
+                if (targets.size() < 2) {
+                    return;
+                }
+                if (!ensureTargetCompatFields(targets)) {
+                    return;
+                }
+
+                Field rtField = targetResultTypeField;
+                Field ltField = targetLayoutTypeField;
+                boolean hasShortcuts = false;
+                boolean hasIconApp = false;
+                int rowAppIdx = -1;
+                for (int i = 0; i < targets.size(); i++) {
+                    Object t = targets.get(i);
+                    if (t == null) continue;
+                    int rt = rtField.getInt(t);
+                    if (rt == RESULT_TYPE_SHORTCUT) {
+                        hasShortcuts = true;
+                    } else if (rt == RESULT_TYPE_APPLICATION) {
+                        Object lt = ltField.get(t);
+                        if (LAYOUT_ICON.equals(lt)) {
+                            hasIconApp = true;
+                        } else if (LAYOUT_SMALL_ROW.equals(lt) && rowAppIdx < 0) {
+                            rowAppIdx = i;
+                        }
+                    }
+                }
+
+                if (!hasShortcuts || rowAppIdx < 0) {
+                    return;
+                }
+
+                if (hasIconApp) {
+                    // Lawnchair 16 emits both icon + duplicate row: drop the duplicate app row.
+                    try {
+                        targets.remove(rowAppIdx);
+                    } catch (UnsupportedOperationException uoe) {
+                        ArrayList<Object> copy = new ArrayList<>(targets);
+                        copy.remove(rowAppIdx);
+                        param.args[0] = copy;
+                    }
+                } else {
+                    // Lawnchair 15 (and App Search mode) emits only a row badge: convert back to icon.
+                    ltField.set(targets.get(rowAppIdx), LAYOUT_ICON);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Lawnchair single-app icon hook note: " + t.getMessage());
+            }
+        }
+    }
+
+    private static boolean ensureTargetCompatFields(List<?> targets) {
+        if (targetResultTypeField != null && targetLayoutTypeField != null) {
+            return true;
+        }
+        Field rtFound = targetResultTypeField;
+        Field ltFound = targetLayoutTypeField;
+        for (Object item : targets) {
+            if (item == null) continue;
+            Class<?> cls = item.getClass();
+            if (rtFound == null) {
+                Field singleInt = null;
+                int intCount = 0;
+                for (Field f : cls.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    if (f.getType() == int.class) {
+                        singleInt = f;
+                        intCount++;
+                    }
+                }
+                if (intCount == 1 && singleInt != null) {
+                    singleInt.setAccessible(true);
+                    rtFound = singleInt;
+                }
+            }
+            if (ltFound == null) {
+                for (Field f : cls.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers()) || f.getType() != String.class) continue;
+                    try {
+                        f.setAccessible(true);
+                        Object val = f.get(item);
+                        if (LAYOUT_SMALL_ROW.equals(val) || LAYOUT_ICON.equals(val)) {
+                            ltFound = f;
+                            break;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (rtFound != null && ltFound != null) {
+                targetResultTypeField = rtFound;
+                targetLayoutTypeField = ltFound;
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

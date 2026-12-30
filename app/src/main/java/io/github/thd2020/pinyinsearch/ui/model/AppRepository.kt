@@ -65,6 +65,7 @@ object AppRepository {
             .putBoolean(PinyinConfig.KEY_FUZZY_MATCHING, config.fuzzyMatching)
             .putBoolean(PinyinConfig.KEY_MEDIA_SEARCH, config.mediaSearch)
             .putBoolean(PinyinConfig.KEY_PIXEL_SEARCH_FIXES, config.pixelSearchFixes)
+            .putBoolean(PinyinConfig.KEY_LAWNCHAIR_SINGLE_APP_ICON, config.lawnchairSingleAppIcon)
             .apply()
     }
 

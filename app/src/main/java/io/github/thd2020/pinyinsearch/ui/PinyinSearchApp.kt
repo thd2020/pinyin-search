@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
@@ -230,8 +231,13 @@ private fun OverviewTab(
 ) {
     if (targets == null) return
     val activeCount = targets.count { it.active }
+    val hasLawnchair = targets.any {
+        it.packageName == "app.lawnchair" || it.packageName.startsWith("app.lawnchair.")
+    }
     val hasPixelSearch = targets.any { it.packageName == "rk.android.app.pixelsearch" }
-    val optionCount = if (hasPixelSearch) 3 else 2
+    val optionCount = 2 + (if (hasLawnchair) 1 else 0) + (if (hasPixelSearch) 1 else 0)
+    val lawnchairOptionIdx = 2
+    val pixelSearchOptionIdx = if (hasLawnchair) 3 else 2
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -283,7 +289,14 @@ private fun OverviewTab(
                 subtitle = "Match close spelling mistakes in app names",
                 checked = config.fuzzyMatching,
                 onCheckedChange = {
-                    onConfigChange(PinyinConfig(it, config.mediaSearch, config.pixelSearchFixes))
+                    onConfigChange(
+                        PinyinConfig(
+                            it,
+                            config.mediaSearch,
+                            config.pixelSearchFixes,
+                            config.lawnchairSingleAppIcon,
+                        ),
+                    )
                 },
             )
         }
@@ -296,21 +309,57 @@ private fun OverviewTab(
                 subtitle = "Match Chinese contacts and filenames by Pinyin",
                 checked = config.mediaSearch,
                 onCheckedChange = {
-                    onConfigChange(PinyinConfig(config.fuzzyMatching, it, config.pixelSearchFixes))
+                    onConfigChange(
+                        PinyinConfig(
+                            config.fuzzyMatching,
+                            it,
+                            config.pixelSearchFixes,
+                            config.lawnchairSingleAppIcon,
+                        ),
+                    )
                 },
             )
+        }
+        if (hasLawnchair) {
+            item(key = "opt_lc_single_icon") {
+                ExpressiveSwitchRow(
+                    index = lawnchairOptionIdx,
+                    count = optionCount,
+                    icon = Icons.Rounded.Apps,
+                    title = "Show single app as icon",
+                    subtitle = "Keep the app icon for long-press actions when shortcuts appear",
+                    checked = config.lawnchairSingleAppIcon,
+                    onCheckedChange = {
+                        onConfigChange(
+                            PinyinConfig(
+                                config.fuzzyMatching,
+                                config.mediaSearch,
+                                config.pixelSearchFixes,
+                                it,
+                            ),
+                        )
+                    },
+                )
+            }
         }
         if (hasPixelSearch) {
             item(key = "opt_ps_fixes") {
                 ExpressiveSwitchRow(
-                    index = 2,
+                    index = pixelSearchOptionIdx,
                     count = optionCount,
                     icon = Icons.Rounded.CleaningServices,
                     title = "Fix Pixel Search duplicates and icons",
                     subtitle = "Remove uninstalled app entries and prevent mismatched icons",
                     checked = config.pixelSearchFixes,
                     onCheckedChange = {
-                        onConfigChange(PinyinConfig(config.fuzzyMatching, config.mediaSearch, it))
+                        onConfigChange(
+                            PinyinConfig(
+                                config.fuzzyMatching,
+                                config.mediaSearch,
+                                it,
+                                config.lawnchairSingleAppIcon,
+                            ),
+                        )
                     },
                 )
             }
